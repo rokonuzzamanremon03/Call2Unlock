@@ -1,0 +1,11 @@
+Windows Registry Editor Version 5.00
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\{8F4B2D10-9C3E-4A71-B5E2-1D8A9F0C3E44}]
+@="Call2Unlock Credential Provider"
+
+[HKEY_CLASSES_ROOT\CLSID\{8F4B2D10-9C3E-4A71-B5E2-1D8A9F0C3E44}]
+@="Call2Unlock Credential Provider"
+
+[HKEY_CLASSES_ROOT\CLSID\{8F4B2D10-9C3E-4A71-B5E2-1D8A9F0C3E44}\InprocServer32]
+@="C:\\Windows\\System32\\Call2UnlockProvider.dll"
+"ThreadingModel"="Apartment"

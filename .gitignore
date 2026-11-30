@@ -1,0 +1,26 @@
+# Build outputs
+bin/
+obj/
+x64/
+x86/
+Debug/
+Release/
+*.dll
+*.exe
+*.pdb
+*.lib
+*.exp
+*.ilk
+*.iobj
+*.ipdb
+
+# Visual Studio / Rider / VS Code
+.vs/
+*.user
+*.suo
+*.sln.docstates
+.vscode/
+
+# Local secrets & runtime logs
+BackgroundService/appsettings.json
+*.log
