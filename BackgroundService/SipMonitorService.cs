@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -29,9 +28,9 @@ namespace Call2Unlock.Service
             string username = _config["Call2UnlockSettings:TargetUsername"] ?? "";
             string password = _config["Call2UnlockSettings:TargetPassword"] ?? "";
 
-            // সিগন্যাল ম্যাচিং প্যাটার্ন (SIP INVITE Header থেকে কলার আইডি বের করা)
-            // উদাহরণ: From: "Caller" <sip:+8801712345678@sip.provider.com>
-            Regex sipInviteRegex = new Regex(@"From:\s*(?:""[^""]*""\s*)?<sip:([^@>]+)@", RegexOptions.IgnoreCase);
+            Regex sipInviteRegex = new Regex(
+                @"(?:From:\s*(?:""[^""]*""\s*)?<sip:([^@>;]+)@|INVITE\s+sip:([^@>;]+)@)",
+                RegexOptions.IgnoreCase);
 
             long lastFilePosition = 0;
             string currentLogFile = string.Empty;
@@ -40,43 +39,45 @@ namespace Call2Unlock.Service
             {
                 try
                 {
-                    if (Directory.Exists(logDir))
+                    string logFilePath = Path.Combine(logDir, "MicroSIP_log.txt");
+
+                    if (File.Exists(logFilePath))
                     {
-                        var latestFile = new DirectoryInfo(logDir)
-                            .GetFiles("*.log", SearchOption.AllDirectories)
-                            .OrderByDescending(f => f.LastWriteTime)
-                            .FirstOrDefault();
-
-                        if (latestFile != null)
+                        var fileInfo = new FileInfo(logFilePath);
+                        if (currentLogFile != fileInfo.FullName)
                         {
-                            if (currentLogFile != latestFile.FullName)
-                            {
-                                currentLogFile = latestFile.FullName;
-                                lastFilePosition = latestFile.Length; // শুধু নতুন লগ পড়বে
-                            }
+                            currentLogFile = fileInfo.FullName;
+                            lastFilePosition = fileInfo.Length;
+                        }
 
-                            using var fs = new FileStream(currentLogFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                            if (fs.Length > lastFilePosition)
-                            {
-                                fs.Seek(lastFilePosition, SeekOrigin.Begin);
-                                using var reader = new StreamReader(fs);
-                                string newContent = await reader.ReadToEndAsync();
-                                lastFilePosition = fs.Position;
+                        using var fs = new FileStream(fileInfo.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                        if (fs.Length < lastFilePosition)
+                        {
+                            lastFilePosition = 0;
+                        }
 
-                                if (newContent.Contains("INVITE sip:", StringComparison.OrdinalIgnoreCase))
+                        if (fs.Length > lastFilePosition)
+                        {
+                            fs.Seek(lastFilePosition, SeekOrigin.Begin);
+                            using var reader = new StreamReader(fs);
+                            string newContent = await reader.ReadToEndAsync();
+                            lastFilePosition = fs.Position;
+
+                            if (newContent.Contains("INVITE", StringComparison.OrdinalIgnoreCase))
+                            {
+                                var match = sipInviteRegex.Match(newContent);
+                                if (match.Success)
                                 {
-                                    var match = sipInviteRegex.Match(newContent);
-                                    if (match.Success)
+                                    string incomingCaller = match.Groups[1].Success
+                                        ? match.Groups[1].Value.Trim()
+                                        : match.Groups[2].Value.Trim();
+
+                                    if (IsAuthorizedCaller(incomingCaller, allowedNumber))
                                     {
-                                        string incomingCaller = match.Groups[1].Value.Trim();
-                                        if (IsAuthorizedCaller(incomingCaller, allowedNumber))
+                                        if ((DateTime.Now - _lastUnlockTime).TotalSeconds > 5)
                                         {
-                                            // ডাবল ট্রিগার প্রতিরোধ (৫ সেকেন্ড কুলডাউন)
-                                            if ((DateTime.Now - _lastUnlockTime).TotalSeconds > 5)
-                                            {
-                                                _lastUnlockTime = DateTime.Now;
-                                                await _pipeServer.SendUnlockSignalAsync(username, password);
-                                            }
+                                            _lastUnlockTime = DateTime.Now;
+                                            await _pipeServer.SendUnlockSignalAsync(username, password);
                                         }
                                     }
                                 }
@@ -86,10 +87,10 @@ namespace Call2Unlock.Service
                 }
                 catch
                 {
-                    // ফাইল লক থাকলে পরের সাইকেলে আবার চেষ্টা করবে
+                    // Retry on next poll if file is locked
                 }
 
-                await Task.Delay(300, stoppingToken); // প্রতি 300ms পর পর চেক করবে (রিয়েল-টাইম)
+                await Task.Delay(300, stoppingToken);
             }
         }
 
@@ -101,8 +102,7 @@ namespace Call2Unlock.Service
             if (string.IsNullOrEmpty(cleanIncoming) || string.IsNullOrEmpty(cleanAllowed))
                 return false;
 
-            // কান্ট্রি কোড (+88) ছাড়া বা সহ ম্যাচিং
-            return cleanIncoming.EndsWith(cleanAllowed.TrimStart('+')) || 
+            return cleanIncoming.EndsWith(cleanAllowed.TrimStart('+')) ||
                    cleanAllowed.EndsWith(cleanIncoming.TrimStart('+'));
         }
     }
